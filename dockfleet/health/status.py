@@ -169,10 +169,18 @@ def needs_restart(service: Service) -> bool:
     return True
 
 
-def record_restart_event(service: Service, reason: str) -> None:
+def record_restart_event(
+    service: Service,
+    reason: str,
+    previous_status: str | None = None,
+) -> None:
     """
     Store a simple restart event for later crash analytics in DB.
     Example reason: "3_failed_health_checks".
+
+    Pass ``previous_status`` when recording after a restart completes so the
+    stored value reflects the container state before ``mark_service_running``
+    or ``mark_restart_successful`` overwrote it.
     """
     with get_session() as session:
         svc = None
@@ -188,18 +196,26 @@ def record_restart_event(service: Service, reason: str) -> None:
         if svc is not None:
             service_id = svc.id
             service_name = svc.name
-            previous_status = (
-                svc.status.value
-                if isinstance(svc.status, ContainerStatus)
-                else svc.status
+            resolved_previous_status = (
+                previous_status
+                if previous_status is not None
+                else (
+                    svc.status.value
+                    if isinstance(svc.status, ContainerStatus)
+                    else svc.status
+                )
             )
         else:
             service_id = getattr(service, "id", None)
             service_name = getattr(service, "name", "")
-            previous_status = (
-                service.status.value
-                if isinstance(service.status, ContainerStatus)
-                else getattr(service, "status", None)
+            resolved_previous_status = (
+                previous_status
+                if previous_status is not None
+                else (
+                    service.status.value
+                    if isinstance(service.status, ContainerStatus)
+                    else getattr(service, "status", None)
+                )
             )
 
         event = RestartEvent(
@@ -207,7 +223,7 @@ def record_restart_event(service: Service, reason: str) -> None:
             service_name=service_name,
             restarted_at=datetime.now(timezone.utc),
             reason=reason,
-            previous_status=previous_status,
+            previous_status=resolved_previous_status,
             new_status=ContainerStatus.RUNNING.value,  # intended post-restart status
         )
 

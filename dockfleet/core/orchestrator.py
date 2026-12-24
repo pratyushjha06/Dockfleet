@@ -656,6 +656,25 @@ class Orchestrator:
             logger.info("Self-healing disabled, skip auto-restart for %s", service_name)
             return
 
+        previous_status = None
+        try:
+            with get_session() as session:
+                pre_svc = session.exec(
+                    select(Service).where(Service.name == service_name)
+                ).one_or_none()
+                if pre_svc is not None:
+                    previous_status = (
+                        pre_svc.status.value
+                        if isinstance(pre_svc.status, ContainerStatus)
+                        else pre_svc.status
+                    )
+        except Exception as exc:
+            logger.debug(
+                "Could not read pre-restart status for %s: %s",
+                service_name,
+                exc,
+            )
+
         try:
             success = self.restart_service(service_name)
         except Exception as exc:
@@ -677,7 +696,11 @@ class Orchestrator:
                 select(Service).where(Service.name == service_name)
             ).one_or_none()
             if svc:
-                record_restart_event(svc, reason)
+                record_restart_event(
+                    svc,
+                    reason,
+                    previous_status=previous_status,
+                )
             else:
                 logger.warning("Service %s not found after restart", service_name)
 
