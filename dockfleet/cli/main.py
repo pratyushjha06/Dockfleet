@@ -10,7 +10,6 @@ from datetime import datetime
 from pathlib import Path
 
 import typer
-from pydantic import ValidationError
 from sqlmodel import select
 
 from dockfleet.cli.config import load_config

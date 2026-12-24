@@ -1,5 +1,4 @@
 import asyncio
-import concurrent.futures
 import logging
 import subprocess
 import threading
@@ -12,7 +11,7 @@ logger = logging.getLogger(__name__)
 
 async def stream_container_logs(service_name: str, request: any = None):
     """100% reliable: async log streaming with concurrent stdout/stderr draining."""
-    container = f"dockfleet_{service_name}"
+    container = get_container_name(service_name)
     loop = asyncio.get_running_loop()
 
     max_retries = 20
