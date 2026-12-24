@@ -215,7 +215,8 @@ class MetricsSummary(BaseModel):
         ..., description="Cumulative restart count across all services (all time)"
     )
     health_failures: int = Field(
-        ..., description="Restart events recorded in the last 24 hours"
+        ...,
+        description="Health-failure restart events recorded in the last 24 hours",
     )
     collected_at: str = Field(
         ..., description="IST timestamp (ISO) when these metrics were collected"
@@ -420,7 +421,7 @@ def system_status():
     stopped = sum(
         1
         for s in services
-        if s.get("status") != ContainerStatus.RUNNING.value
+        if s.get("status") == ContainerStatus.STOPPED.value
         and s.get("health_status")
         not in (
             HealthStatus.RESTARTING.value,
@@ -510,7 +511,10 @@ def get_metrics():
     since = datetime.now(timezone.utc) - timedelta(hours=24)
     with get_session() as session:
         stmt = select(RestartEvent).where(RestartEvent.restarted_at >= since)
-        health_failures = len(session.exec(stmt).all())
+        events = session.exec(stmt).all()
+        health_failures = sum(
+            1 for ev in events if ev.reason and "health" in ev.reason.lower()
+        )
 
     collected_utc = datetime.now(timezone.utc)
     return MetricsSummary(
