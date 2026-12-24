@@ -407,6 +407,12 @@ class HealthScheduler:
             svc.health_status,
         )
 
+        previous_status = (
+            svc.status.value
+            if isinstance(svc.status, ContainerStatus)
+            else svc.status
+        )
+
         # Delegate to orchestrator
         try:
             success = restart_service(
@@ -441,7 +447,11 @@ class HealthScheduler:
 
             # On success: reset streak, mark running+healthy, and record event.
             mark_restart_successful(svc.name)
-            record_restart_event(svc, "3_failed_health_checks")
+            record_restart_event(
+                svc,
+                "3_failed_health_checks",
+                previous_status=previous_status,
+            )
         except Exception as exc:  # noqa: BLE001 # pragma: no cover (defensive)
             # Restart failed: mark as crashed with a readable reason.
             self._logger.error(

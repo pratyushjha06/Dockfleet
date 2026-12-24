@@ -100,3 +100,46 @@ def test_record_restart_event_persists_event(tmp_path):
         assert len(events) == 2
 
 
+def test_record_restart_event_preserves_explicit_previous_status(tmp_path):
+    """
+    Verify that an explicit previous_status is stored even after the service row
+    in the database has already been marked RUNNING.
+    """
+    from dockfleet.health.models import RestartEvent
+    from dockfleet.health.status import record_restart_event
+
+    init_db()
+    with get_session() as session:
+        for s in session.exec(select(Service)).all():
+            session.delete(s)
+        for e in session.exec(select(RestartEvent)).all():
+            session.delete(e)
+        session.commit()
+
+        svc = Service(
+            name="test-prev-status",
+            image="nginx:alpine",
+            restart_policy="always",
+            status=ContainerStatus.RUNNING,
+            restart_count=1,
+        )
+        session.add(svc)
+        session.commit()
+        session.refresh(svc)
+
+    record_restart_event(
+        svc,
+        "3_failed_health_checks",
+        previous_status=ContainerStatus.UNKNOWN.value,
+    )
+
+    with get_session() as session:
+        event = session.exec(
+            select(RestartEvent).where(
+                RestartEvent.service_name == "test-prev-status"
+            )
+        ).one()
+        assert event.previous_status == ContainerStatus.UNKNOWN.value
+        assert event.new_status == ContainerStatus.RUNNING.value
+
+
