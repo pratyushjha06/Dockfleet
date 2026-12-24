@@ -1,4 +1,6 @@
 import asyncio
+import logging
+import re
 import subprocess
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -36,8 +38,17 @@ from dockfleet.health.status import (
 
 router = APIRouter()
 templates = Jinja2Templates(directory=Path(__file__).parent / "templates")
+logger = logging.getLogger(__name__)
 
 IST = timezone(timedelta(hours=5, minutes=30))
+
+
+def _safe_download_filename(service_name: str | None, ext: str) -> str:
+    """Sanitize a service name for safe use inside a Content-Disposition header."""
+    raw = (service_name or "").strip()
+    cleaned = re.sub(r"[^A-Za-z0-9._-]", "_", raw).strip("._-")
+    base = cleaned or "all"
+    return f"{base}_logs.{ext}"
 
 
 def to_ist_iso(dt: datetime | str | None) -> str | None:
@@ -316,7 +327,10 @@ def list_logs(
 # Time-based log history
 # ------------------------------------------------
 @router.get("/logs/explore/{service_name}")
-async def explore_logs(service_name: str, days: int = 1):
+async def explore_logs(
+    service_name: str,
+    days: int = Query(default=1, ge=1, le=365),
+):
     """Retrieve time-windowed log records for a service."""
     cutoff = datetime.now(timezone.utc) - timedelta(days=days)
 
@@ -367,23 +381,17 @@ def download_logs(
 ):
     """Export logs as downloadable text or CSV file stream."""
     if format == "csv":
+        filename = _safe_download_filename(service_name, "csv")
         return StreamingResponse(
             iter_logs_as_csv(service_name=service_name, q=q),
             media_type="text/csv",
-            headers={
-                "Content-Disposition": (
-                    f'attachment; filename="{service_name or "all"}_logs.csv"'
-                )
-            },
+            headers={"Content-Disposition": f'attachment; filename="{filename}"'},
         )
+    filename = _safe_download_filename(service_name, "txt")
     return StreamingResponse(
         iter_logs_as_text(service_name=service_name, q=q),
         media_type="text/plain",
-        headers={
-            "Content-Disposition": (
-                f'attachment; filename="{service_name or "all"}_logs.txt"'
-            )
-        },
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
 
 
@@ -454,14 +462,9 @@ async def stream_logs(service: str, request: Request = None):
                 yield line
         except (asyncio.CancelledError, GeneratorExit):
             pass
-        except Exception as exc:
-            import traceback
-
-            msg = f"[dockfleet] error streaming logs for {service}: {exc}"
-            yield f"data: {msg}\n\n"
-            tb = traceback.format_exc()
-            for line in tb.splitlines():
-                yield f"data: {line}\n\n"
+        except Exception:
+            logger.exception("Error streaming logs for service %s", service)
+            yield f"data: [dockfleet] error streaming logs for {service}\n\n"
         finally:
             await gen.aclose()
 
