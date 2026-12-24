@@ -52,7 +52,10 @@ def spawn_background_scheduler(config_path: Path | str) -> subprocess.Popen:
     return subprocess.Popen(cmd, **kwargs)
 
 
-def stop_background_scheduler(project_dir: Path | str | None = None) -> bool:
+def stop_background_scheduler(
+    project_dir: Path | str | None = None,
+    timeout: float = 5.0,
+) -> bool:
     """
     Attempt to stop a running background scheduler process by reading .scheduler.pid.
     Handles process termination across both POSIX and Windows operating systems.
@@ -101,6 +104,11 @@ def stop_background_scheduler(project_dir: Path | str | None = None) -> bool:
                             )
                 else:
                     os.kill(pid, signal.SIGTERM)
+                deadline = time.monotonic() + max(0.0, timeout)
+                while time.monotonic() < deadline and SchedulerLock._pid_is_running(
+                    pid
+                ):
+                    time.sleep(0.05)
                 stopped = True
         except Exception:
             pass
